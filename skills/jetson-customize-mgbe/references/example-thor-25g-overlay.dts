@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// SPDX-FileCopyrightText: Example overlay — corrected Thor T264 25G MGBE binding.
+//
+// This is a reference template, NOT a flashable artifact. It is shaped after
+// nv-public/overlay/tegra264-p4071-0000+p3834-xxxx-dynamic.dts (the only
+// in-tree overlay that successfully brings up 25G on Thor MGBE0..3), adapted
+// for use as a custom-carrier composite overlay.
+//
+// Differences from procedure.md Step 6 (as of skill v0.1.0):
+//   - speed selector uses `nvidia,uphy-gbe-mode = <2>` + a `fixed-link`
+//     subnode, NOT `phy-mode = "25g-r"` + `nvidia,max-speed = <25000>`.
+//     The Thor nvethernet driver keys SerDes mode off uphy-gbe-mode.
+//   - direct-SerDes path explicitly deletes `nvidia,phy-iface-mode` from the
+//     base node; otherwise the driver tries to drive a nonexistent RGMII/
+//     SGMII PHY and link-up never completes.
+//   - per-controller `nvidia,mac-addr-idx` so each port gets a distinct MAC.
+//   - `nvidia,max-platform-mtu = <9000>` so jumbo frames work end-to-end.
+//
+// Two variants are shown below — pick one per controller based on the
+// carrier schematic:
+//   Variant A — direct-SerDes (SoC -> QSFP cage, no MDIO PHY in path).
+//                This is the canonical 25G path on Thor reference and the
+//                p4071/T4000 module-on-Thor-devkit configuration.
+//   Variant B — external MDIO PHY between SoC and cage. Use only when the
+//                carrier explicitly puts a board PHY in front of the cage
+//                (typical for 1000BASE-X fiber paths, rare for 25G QSFP).
+//
+// References:
+//   - Adaptation Guide (HR):  r39.2 Jetson Thor Adaptation, "Enable 25
+//                              Gigabit Ethernet on QSFP Port"
+//   - Software Developer (SD): r39.2 "Enable 25 GbE on QSFP"
+//   - In-tree exemplar:        source/hardware/nvidia/t264/nv-public/overlay/
+//                              tegra264-p4071-0000+p3834-xxxx-dynamic.dts
+//   - Stock BPMP-DTB property: /uphy/{uphy1-config, mgbe[0-3]-speed} in
+//                              bootloader/generic/tegra264-bpmp-3834-0008-4071-xxxx.dtb
+
+/dts-v1/;
+/plugin/;
+
+/ {
+    overlay-name = "Custom carrier — Thor MGBE0..3 @ 25G";
+
+    /*
+     * Root compatible MUST intersect /proc/device-tree/compatible on the
+     * booted DUT. The Thor reference devkit is "nvidia,p3971-0089+p3834-0008".
+     * Replace with the custom carrier's compatible string(s) once
+     * /jetson-derive-carrier has run and the live string is known.
+     */
+    compatible = "nvidia,<custom-id>-<custom-sku>+p3834-0008",
+                 "nvidia,p3834-0008",
+                 "nvidia,tegra264";
+
+    /* ====================================================================
+     * Variant A — direct SerDes to QSFP cage (no external MDIO PHY).
+     * ==================================================================== */
+
+    /* MGBE 0 */
+    fragment@0 { /* custom-bsp: mgbe:mgbe0 */
+        target = <&mgbe0>;
+        delete_prop = "nvidia,phy-iface-mode";
+        __overlay__ {
+            /* 25g-r direct-SerDes; src: Adaptation Guide §"Enable 25 GbE on
+             * QSFP Port" + carrier schematic page <X> + p4071 dynamic overlay
+             * exemplar. */
+            status = "okay";
+            nvidia,mac-addr-idx = <1>;
+            nvidia,uphy-gbe-mode = <2>;          /* 1=10G, 2=25G */
+            nvidia,max-platform-mtu = <9000>;
+
+            fixed-link {
+                full-duplex;
+                speed = <25000>;
+            };
+        };
+    };
+
+    /* MGBE 1 */
+    fragment@1 { /* custom-bsp: mgbe:mgbe1 */
+        target = <&mgbe1>;
+        delete_prop = "nvidia,phy-iface-mode";
+        __overlay__ {
+            status = "okay";
+            nvidia,mac-addr-idx = <2>;
+            nvidia,uphy-gbe-mode = <2>;
+            nvidia,max-platform-mtu = <9000>;
+
+            fixed-link {
+                full-duplex;
+                speed = <25000>;
+            };
+        };
+    };
+
+    /* MGBE 2 */
+    fragment@2 { /* custom-bsp: mgbe:mgbe2 */
+        target = <&mgbe2>;
+        delete_prop = "nvidia,phy-iface-mode";
+        __overlay__ {
+            status = "okay";
+            nvidia,mac-addr-idx = <3>;
+            nvidia,uphy-gbe-mode = <2>;
+            nvidia,max-platform-mtu = <9000>;
+
+            fixed-link {
+                full-duplex;
+                speed = <25000>;
+            };
+        };
+    };
+
+    /* MGBE 3 */
+    fragment@3 { /* custom-bsp: mgbe:mgbe3 */
+        target = <&mgbe3>;
+        delete_prop = "nvidia,phy-iface-mode";
+        __overlay__ {
+            status = "okay";
+            nvidia,mac-addr-idx = <4>;
+            nvidia,uphy-gbe-mode = <2>;
+            nvidia,max-platform-mtu = <9000>;
+
+            fixed-link {
+                full-duplex;
+                speed = <25000>;
+            };
+        };
+    };
+
+    /* ====================================================================
+     * Variant B — external MDIO PHY between SoC SerDes and the cage.
+     *
+     * Use INSTEAD OF the corresponding Variant-A fragment for any controller
+     * that has a board PHY in the signal path. Drop the Variant-A fragment
+     * for that controller, then uncomment + parameterize the block below.
+     * `delete_prop = "nvidia,phy-iface-mode"` is dropped here because the
+     * external PHY relies on iface-mode to negotiate with the MAC.
+     * ==================================================================== */
+    /*
+    fragment@4 { // custom-bsp: mgbe:mgbe0
+        target = <&mgbe0>;
+        __overlay__ {
+            status = "okay";
+            nvidia,mac-addr-idx = <1>;
+            nvidia,uphy-gbe-mode = <2>;
+            nvidia,max-platform-mtu = <9000>;
+
+            phy-handle = <&mgbe0_phy>;
+            nvidia,phy-reset-gpios = <&gpio_main <reset_offset_0> 0>;
+
+            mdio {
+                // Both cells are MANDATORY — kernel rejects phy@<addr>.reg
+                // at probe if either is missing.
+                #address-cells = <1>;
+                #size-cells = <0>;
+                mgbe0_phy: phy@<addr0> {
+                    reg = <<addr0>>;
+                };
+            };
+        };
+    };
+    */
+};
